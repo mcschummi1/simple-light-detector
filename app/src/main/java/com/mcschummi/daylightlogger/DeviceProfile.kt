@@ -1,9 +1,9 @@
 package com.mcschummi.daylightlogger
 
 import android.content.Context
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Decides tuning values depending on which phone we run on.
@@ -67,15 +67,16 @@ object DeviceProfile {
         saturationEv100 = 15.0
     )
 
-    /** Human readable timestamp used in the CSV (ISO 8601). */
+    // NOTE: java.time (Instant/DateTimeFormatter) needs API 26+, but our
+    // minSdk is 24 (Android 7). SimpleDateFormat exists since API 1, so we
+    // use it instead - a NEW instance per call because SimpleDateFormat is
+    // not thread-safe and the camera worker thread and the UI both log.
+
+    /** Human readable timestamp used in the CSV (ISO 8601, e.g. 2026-11-23T14:00:00+02:00). */
     fun timestamp_ISO8601(epochMillis: Long): String =
-        DateTimeFormatter.ISO_OFFSET_DATE_TIME
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(epochMillis))
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(epochMillis))
 
     /** Just "2024-05-01" so we can split the CSV per day. */
     fun dayKey(epochMillis: Long): String =
-        DateTimeFormatter.ISO_LOCAL_DATE
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(epochMillis))
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMillis))
 }

@@ -6,7 +6,27 @@ older version needs a quick uninstall first. APKs live on the
 [Releases page](https://github.com/mcschummi1/simple-light-detector/releases);
 they can also be opened in-app via **⚙ Settings → Update log / older versions**.
 
-## v0.3.0 — highly precise predictive loop + weather context (in development)
+## v0.3.1 — crash fixes + startup hardening (works on more devices)
+
+- **FIX: startup crash on Android 7/8 (API 24/25)** — the app used `java.time`
+  (API 26+) for CSV timestamps; on those devices it crashed instantly with
+  `NoClassDefFoundError`. Replaced with `SimpleDateFormat` (same ISO 8601 output).
+- **Built-in crash reporter** — if the app ever crashes (e.g. on the Galaxy
+  S24 that was reported), the full error report is saved in app storage and
+  shown at the next launch with a **Share report** button, so a bug can be
+  diagnosed from the user's side without adb.
+- **Camera hardening for modern HALs** (Galaxy S24 and other new phones):
+  - session capability is checked with `isSessionConfigurationSupported`
+    before building a session;
+  - if the preview+reader combination is refused, the engine automatically
+    falls back to a **reader-only** session (measurements keep working,
+    only the small aiming preview is dropped);
+  - every HAL callback (open, frame, image) is guarded — a camera quirk can
+    no longer kill the process.
+- Foreground service now calls `startForeground` first and unconditionally
+  (avoids `ForegroundServiceDidNotStartInTimeException` kills on Android 12+).
+
+## v0.3.0 — highly precise predictive loop + weather context (2026-11)
 
 - **Open-Meteo weather integration** (free, no API key): hourly cloud cover
   (%), UV index and temperature for Timișoara (45.7489, 21.2087), matched to

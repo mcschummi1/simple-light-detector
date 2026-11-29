@@ -35,12 +35,28 @@ class LoggingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogState.logging = true
-        startForeground(DEMO_NOTIFICATION_ID, buildNotification())
+        // startForeground FIRST and unconditionally: the system requires it
+        // within a few seconds of startForegroundService, otherwise the app
+        // is killed ("ForegroundServiceDidNotStartInTimeException").
+        try {
+            startForeground(DEMO_NOTIFICATION_ID, buildNotification())
+        } catch (e: Exception) {
+            Log.e("LoggingService", "startForeground failed", e)
+        }
         acquireWakeLock()
-        // Open the camera (or reuse it if the preview already opened it).
-        CameraEngine.start(this)
-        // Weather context for the CSV (async, never blocks the camera loop).
-        WeatherClient.start(this)
+        // Camera and weather failures are survivable - never crash the service
+        // for them (the camera engine retries on its own).
+        try {
+            CameraEngine.start(this)
+        } catch (e: Exception) {
+            Log.e("LoggingService", "camera start failed", e)
+        }
+        try {
+            // Weather context for the CSV (async, never blocks the camera loop).
+            WeatherClient.start(this)
+        } catch (e: Exception) {
+            Log.e("LoggingService", "weather start failed", e)
+        }
         return START_STICKY   // relaunch if the system kills us overnight
     }
 

@@ -181,12 +181,19 @@ object CameraEngine {
 
     private val stateCallback = object : CameraDevice.StateCallback() {
         override fun onOpened(camera: CameraDevice) {
-            device = camera
-            isOpen = true
-            restartAttempts = 0
-            readCharacteristics()
-            buildReader()
-            rebuildSession()
+            // A camera-HAL quirk on some devices must never kill the app:
+            // catch everything and fall back to a reader-only session.
+            try {
+                device = camera
+                isOpen = true
+                restartAttempts = 0
+                readCharacteristics()
+                buildReader()
+                rebuildSession()
+            } catch (e: Exception) {
+                Log.e(TAG, "camera open/setup failed", e)
+                scheduleRestart()
+            }
         }
 
         override fun onDisconnected(camera: CameraDevice) {
@@ -251,6 +258,8 @@ object CameraEngine {
         // result. But once per 500 ms we DO look at the image (histogram dialer
         // + once per second the SceneCheck wall detector).
         r.setOnImageAvailableListener({ imgReader ->
+            // Never let a bad frame kill the app on a quirky HAL.
+            try {
             val img = try { imgReader.acquireLatestImage() } catch (_: Exception) { null }
             if (img != null) {
                 val now = System.currentTimeMillis()
@@ -269,6 +278,9 @@ object CameraEngine {
                     }
                 }
                 try { img.close() } catch (_: Exception) {}
+            }
+            } catch (e: Exception) {
+                Log.e(TAG, "image processing failed", e)
             }
         }, workerHandler)
         reader = r
@@ -301,13 +313,61 @@ object CameraEngine {
         }
     }
 
-    /** (Re)create the capture session with image reader + optional preview. */
+    /**
+     * (Re)create the capture session with image reader + optional preview.
+     * Some modern HALs (e.g. Galaxy S24) reject unusual target combinations,
+     * so: check the combination is supported first, and if a session WITH the
+     * preview surface is refused, fall back to a reader-only session (the
+     * measurements keep working, only the small aiming preview is lost).
+     */
     private fun rebuildSession() {
         val dev = device ?: return
+        val rdr = reader ?: return
         session?.close()
         session = null
-        val targets = mutableListOf<Surface>(reader!!.surface)
-        if (previewSurface?.isValid == true) previewSurface?.let { targets.add(it) }
+
+        val ps = previewSurface
+        if (ps?.isValid == true) {
+            val targets = listOf(rdr.surface, ps)
+            if (sessionSupported(dev, targets)) {
+                createSession(dev, targets, withPreview = true)
+                return
+            }
+            Log.w(TAG, "preview+reader session rejected by HAL, falling back to reader-only")
+        }
+        createSession(dev, listOf(rdr.surface), withPreview = false)
+    }
+
+    /**
+     * True if THIS device says it can open a session with these surfaces.
+     * The check itself only exists on API 29+; on older Android we just try
+     * (and rely on the try/catch fallbacks in createSession).
+     */
+    private fun sessionSupported(
+        dev: CameraDevice, targets: List<Surface>
+    ): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return true
+        val ctx = appContext ?: return true
+        return try {
+            val config = android.hardware.camera2.params.SessionConfiguration(
+                android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR,
+                targets.map { android.hardware.camera2.params.OutputConfiguration(it) },
+                androidx.core.content.ContextCompat.getMainExecutor(ctx),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {}
+                    override fun onConfigureFailed(s: CameraCaptureSession) {}
+                }
+            )
+            dev.isSessionConfigurationSupported(config)
+        } catch (e: Exception) {
+            Log.w(TAG, "isSessionConfigurationSupported failed", e)
+            false
+        }
+    }
+
+    private fun createSession(
+        dev: CameraDevice, targets: List<Surface>, withPreview: Boolean
+    ) {
         try {
             dev.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
@@ -316,11 +376,27 @@ object CameraEngine {
                 }
 
                 override fun onConfigureFailed(s: CameraCaptureSession) {
-                    Log.e(TAG, "session configure failed")
+                    Log.e(TAG, "session configure failed (withPreview=$withPreview)")
+                    // Preview session refused? Try again reader-only once.
+                    val rdr = reader
+                    if (withPreview && rdr != null) {
+                        previewSurface = null
+                        createSession(dev, listOf(rdr.surface), withPreview = false)
+                    }
                 }
             }, workerHandler)
         } catch (e: Exception) {
-            Log.e(TAG, "createCaptureSession failed", e)
+            Log.e(TAG, "createCaptureSession failed (withPreview=$withPreview)", e)
+            val rdr = reader
+            if (withPreview && rdr != null) {
+                // Same fallback in the synchronous-failure path.
+                try {
+                    previewSurface = null
+                    createSession(dev, listOf(rdr.surface), withPreview = false)
+                } catch (e2: Exception) {
+                    Log.e(TAG, "reader-only session also failed", e2)
+                }
+            }
         }
     }
 
@@ -430,6 +506,13 @@ object CameraEngine {
             session: CameraCaptureSession, request: CaptureRequest,
             result: TotalCaptureResult
         ) {
+            // One weird frame must never take the whole app down.
+            try { handleFrame(result) } catch (e: Exception) {
+                Log.e(TAG, "frame handling failed", e)
+            }
+        }
+
+        private fun handleFrame(result: TotalCaptureResult) {
             val profile = DeviceProfile.resolve(appContext ?: return)
             // Let auto-exposure settle: skip the first ~10 frames.
             if (settling < profile.framesToSkip) { settling++; return }

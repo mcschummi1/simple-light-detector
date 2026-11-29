@@ -22,7 +22,19 @@ class UpdateLogActivity : AppCompatActivity() {
 
     private val entries = listOf(
         Entry(
-            "v0.3.0", "in development",
+            "v0.3.1", "2026-11",
+            "- FIX: replaced java.time with SimpleDateFormat - the old code " +
+                "crashed with NoClassDefFoundError on Android 7/8 (API 24/25)\n" +
+                "- FIX (S24): crash catcher - if the app crashes, the full error " +
+                "report is saved and offered for sharing at the next launch, so " +
+                "problems on devices we cannot debug can be diagnosed\n" +
+                "- Hardened camera startup for modern HALs: session capability " +
+                "check before every session build, automatic reader-only " +
+                "fallback if the preview combination is refused, per-frame " +
+                "error guards - a camera quirk can no longer kill the app"
+        ),
+        Entry(
+            "v0.3.0", "2026-11",
             "- Open-Meteo weather context: cloud cover, UV index, temperature " +
                 "(Timisoara), with exponential-backoff retries and instant " +
                 "retry when Wi-Fi returns; CSV fallback 'Pending' while offline\n" +

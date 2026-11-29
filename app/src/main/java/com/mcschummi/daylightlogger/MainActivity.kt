@@ -53,7 +53,11 @@ class MainActivity : AppCompatActivity() {
     // Poll LogState once a second and refresh the numbers on screen.
     private val uiTick = object : Runnable {
         override fun run() {
-            refreshUi()
+            // The UI tick must NEVER kill the app: if one refresh throws
+            // (odd device state, half-open camera...), just log and go on.
+            try { refreshUi() } catch (e: Exception) {
+                android.util.Log.e("MainActivity", "ui tick failed", e)
+            }
             uiHandler.postDelayed(this, 1000)
         }
     }
@@ -104,6 +108,41 @@ class MainActivity : AppCompatActivity() {
 
         preview.surfaceTextureListener = surfaceListener
         updateStartStopButton()
+        offerCrashReport()   // if the app crashed last time, show/share the error
+    }
+
+    /**
+     * If the previous run crashed, the crash report file exists. Show it in a
+     * dialog so the user can copy or SHARE the error text (to the developer).
+     * This replaces "adb logcat" for debugging devices we cannot access.
+     */
+    private fun offerCrashReport() {
+        val f = DaylightApp.crashFile(this)
+        if (!f.exists()) return
+        val text = try { f.readText() } catch (_: Exception) { "" }
+        if (text.isBlank()) return
+        val scroll = android.widget.ScrollView(this)
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 12f
+        tv.setPadding(24, 24, 24, 24)
+        scroll.addView(tv)
+        AlertDialog.Builder(this)
+            .setTitle("Last crash")
+            .setView(scroll)
+            .setPositiveButton("Share report") { _, _ ->
+                try {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Daylight Logger crash report")
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    startActivity(Intent.createChooser(send, "Share crash report"))
+                } catch (_: Exception) {}
+                f.delete()
+            }
+            .setNegativeButton("Dismiss") { _, _ -> f.delete() }
+            .show()
     }
 
     // ------------------------------------------------------------- lifecycle
