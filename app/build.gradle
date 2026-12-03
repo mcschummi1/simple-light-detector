@@ -12,10 +12,10 @@ android {
         minSdk 24          // Galaxy J3 (2017) ships with Android 7 (API 24)
         targetSdk 28       // matches the J3's last official Android (9 Pie),
                            // and avoids the tighter background limits of newer targets
-        versionCode 4     // BUMP this for every release so updates install OVER
+        versionCode 5     // BUMP this for every release so updates install OVER
                           // the old app (same applicationId) instead of needing
-                          // an uninstall first. Next release: 5, then 6, ...
-        versionName "0.3.1"
+                          // an uninstall first. Next release: 6, then 7, ...
+        versionName "0.3.2"
     }
 
     buildFeatures {

@@ -6,6 +6,20 @@ older version needs a quick uninstall first. APKs live on the
 [Releases page](https://github.com/mcschummi1/simple-light-detector/releases);
 they can also be opened in-app via **⚙ Settings → Update log / older versions**.
 
+## v0.3.2 — recovery mode: the app can now show you WHY it crashed
+
+- The v0.3.1 crash-report dialog ran too late in startup to help with an
+  instant crash. Now the saved report is shown **before anything else**, on
+  a screen built in pure code (no layout inflation, no camera, no resources
+  that could crash), with **Share report** / **Try the app anyway** /
+  **Dismiss** buttons.
+- The uncaught-exception handler is now installed in
+  `Application.attachBaseContext` - the earliest possible moment - so even a
+  crash in the first milliseconds is captured.
+- Startup (`onCreate`) and resume (`onResume`) are fully guarded: if the
+  normal screen cannot be built, the error is saved AND displayed live
+  instead of the app just disappearing.
+
 ## v0.3.1 — crash fixes + startup hardening (works on more devices)
 
 - **FIX: startup crash on Android 7/8 (API 24/25)** — the app used `java.time`

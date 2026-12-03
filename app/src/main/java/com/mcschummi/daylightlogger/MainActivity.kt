@@ -13,6 +13,8 @@ import android.view.TextureView
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -79,6 +81,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // RECOVERY MODE: if the last run crashed, show the saved error report
+        // INSTEAD of the normal screen. This screen is built in pure code (no
+        // layout inflation, no camera, no resources) so it works even if the
+        // crash was caused by the layout/resources themselves.
+        val report = CrashReport.load(this)
+        if (report != null) {
+            showRecoveryScreen(report)
+            return
+        }
+
+        try {
+            setupNormalUi()
+        } catch (t: Throwable) {
+            // A startup crash must never be invisible: save the report (it is
+            // shown at the next launch) AND display the error right here.
+            CrashReport.save(this, t)
+            showRecoveryScreen(CrashReport.load(this) ?: t.toString())
+        }
+    }
+
+    /** Everything that used to be in onCreate: the normal main screen. */
+    private fun setupNormalUi() {
         setContentView(R.layout.activity_main)
 
         preview = findViewById(R.id.preview)
@@ -108,47 +133,88 @@ class MainActivity : AppCompatActivity() {
 
         preview.surfaceTextureListener = surfaceListener
         updateStartStopButton()
-        offerCrashReport()   // if the app crashed last time, show/share the error
     }
 
     /**
-     * If the previous run crashed, the crash report file exists. Show it in a
-     * dialog so the user can copy or SHARE the error text (to the developer).
-     * This replaces "adb logcat" for debugging devices we cannot access.
+     * Pure-code error screen: shows the last crash report with a Share
+     * button. Deliberately avoids XML/resources/camera so it can render even
+     * when the normal startup path is what crashed.
      */
-    private fun offerCrashReport() {
-        val f = DaylightApp.crashFile(this)
-        if (!f.exists()) return
-        val text = try { f.readText() } catch (_: Exception) { "" }
-        if (text.isBlank()) return
-        val scroll = android.widget.ScrollView(this)
-        val tv = TextView(this)
-        tv.text = text
-        tv.textSize = 12f
-        tv.setPadding(24, 24, 24, 24)
-        scroll.addView(tv)
-        AlertDialog.Builder(this)
-            .setTitle("Last crash")
-            .setView(scroll)
-            .setPositiveButton("Share report") { _, _ ->
-                try {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Daylight Logger crash report")
-                        putExtra(Intent.EXTRA_TEXT, text)
-                    }
-                    startActivity(Intent.createChooser(send, "Share crash report"))
-                } catch (_: Exception) {}
-                f.delete()
+    private fun showRecoveryScreen(report: String) {
+        val d = resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        column.addView(TextView(this).apply {
+            text = "Last crash report"
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        column.addView(TextView(this).apply {
+            text = "The app crashed. Please SHARE this report to the developer - " +
+                    "it says exactly what went wrong. Long-press the text to copy it."
+            textSize = 13f
+            setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
+        })
+        val scroll = ScrollView(this).apply {
+            addView(TextView(this@MainActivity).apply {
+                text = report
+                textSize = 11f
+                setTextIsSelectable(true)
+            })
+        }
+        column.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun button(label: String, action: () -> Unit) = Button(this).apply {
+            text = label
+            setOnClickListener { action() }
+        }
+        column.addView(button("Share report") {
+            try {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Daylight Logger crash report")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                }
+                startActivity(Intent.createChooser(send, "Share crash report"))
+            } catch (_: Exception) {}
+        })
+        column.addView(button("Try the app anyway") {
+            CrashReport.clear(this)
+            try {
+                setupNormalUi()
+            } catch (t: Throwable) {
+                CrashReport.save(this, t)
+                showRecoveryScreen(CrashReport.load(this) ?: t.toString())
             }
-            .setNegativeButton("Dismiss") { _, _ -> f.delete() }
-            .show()
+        })
+        column.addView(button("Dismiss (delete report)") {
+            CrashReport.clear(this)
+            recreate()
+        })
+
+        setContentView(ScrollView(this).apply { addView(column) })
     }
 
     // ------------------------------------------------------------- lifecycle
 
     override fun onResume() {
         super.onResume()
+        try { resumeNormal() } catch (t: Throwable) {
+            // Even a failure here (camera start, permission dialog) must not
+            // kill the app - save the report and keep the UI alive.
+            CrashReport.save(this, t)
+            android.widget.Toast.makeText(
+                this, "Error: ${t.message}", android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun resumeNormal() {
         // SCREEN OFF: with the keep-screen-on switch OFF (default), the screen
         // sleeps after the system timeout while the service keeps logging with
         // its partial wake lock (CPU on, screen off = good for 24 h runs).

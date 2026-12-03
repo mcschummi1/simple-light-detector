@@ -22,6 +22,15 @@ class UpdateLogActivity : AppCompatActivity() {
 
     private val entries = listOf(
         Entry(
+            "v0.3.2", "2026-11",
+            "- RECOVERY MODE: after a crash, the next launch shows the full " +
+                "error report with a Share button BEFORE anything else - even " +
+                "if the normal screen is what crashed\n" +
+                "- Crash handler now installed at the earliest possible moment\n" +
+                "- onCreate/onResume fully guarded: startup errors are shown " +
+                "on screen instead of the app silently disappearing"
+        ),
+        Entry(
             "v0.3.1", "2026-11",
             "- FIX: replaced java.time with SimpleDateFormat - the old code " +
                 "crashed with NoClassDefFoundError on Android 7/8 (API 24/25)\n" +
